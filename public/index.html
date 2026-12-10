@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestión General · Depósito, Cigarrillos y Pedidos</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">📦</div>
+        <div>
+          <div class="brand-title">Gestión General</div>
+          <div class="brand-sub">Control local del negocio</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="mainNav">
+        <button class="nav-item active" data-tab="resumen">
+          <span class="nav-icon">📊</span>
+          <span>Resumen</span>
+        </button>
+        <button class="nav-item" data-tab="palets">
+          <span class="nav-icon">🏗️</span>
+          <span>Palets / Depósito</span>
+        </button>
+        <button class="nav-item" data-tab="cigarrillos">
+          <span class="nav-icon">🚬</span>
+          <span>Cigarrillos</span>
+          <span class="nav-badge hidden" id="badgeCigarrillos" title="Cigarrillos faltantes">0</span>
+        </button>
+        <button class="nav-item" data-tab="faltantes">
+          <span class="nav-icon">⚠️</span>
+          <span>Faltantes</span>
+          <span class="nav-badge warn hidden" id="badgeFaltantes">0</span>
+        </button>
+        <button class="nav-item" data-tab="pedidos">
+          <span class="nav-icon">📋</span>
+          <span>Pedidos</span>
+          <span class="nav-badge info hidden" id="badgePedidos">0</span>
+        </button>
+        <button class="nav-item" data-tab="historial">
+          <span class="nav-icon">🕒</span>
+          <span>Historial</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="lan-box" id="lanBox">
+          <div class="lan-label">Red Local (otras PCs / celu)</div>
+          <div class="lan-url" id="lanUrlText">Cargando IP...</div>
+          <button class="btn btn-sm btn-ghost full-width" id="btnCopyLan">Copiar dirección</button>
+        </div>
+        <a href="/api/backup" class="btn btn-sm btn-outline full-width" download>💾 Descargar copia de seguridad</a>
+      </div>
+    </aside>
+
+    <!-- Main area -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="btnMenuToggle" aria-label="Menú">☰</button>
+          <h1 class="page-title" id="pageTitle">Resumen General</h1>
+        </div>
+        <div class="topbar-right">
+          <div class="live-pill" id="livePill" title="Sincronización automática entre todas las PCs">
+            <span class="live-dot"></span>
+            <span id="liveText">En vivo</span>
+          </div>
+          <div class="user-picker" title="Creá y elegí el nombre de esta PC o persona">
+            <span class="user-picker-label">Puesto:</span>
+            <select id="userRoleSelect"></select>
+            <button class="btn btn-xs btn-ghost" id="btnAddPuesto" title="Crear nuevo puesto">+</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- ==================== TAB: RESUMEN ==================== -->
+        <section class="tab-panel active" id="tab-resumen">
+          <div class="stats-grid" id="summaryStats"></div>
+
+          <div class="lan-banner" id="lanBanner">
+            <div>
+              <strong>¿Querés abrir esto en otra computadora o en el celular?</strong>
+              <div class="muted">Conectate al mismo Wi-Fi / internet del negocio y entrá a: <code id="lanBannerUrl">...</code></div>
+            </div>
+            <button class="btn btn-sm btn-primary" id="btnCopyLanBanner">Copiar link</button>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-header">
+                <h2>⚠️ Faltantes pendientes</h2>
+                <button class="btn btn-sm btn-ghost" data-goto="faltantes">Ver faltantes →</button>
+              </div>
+              <div id="summaryAlerts" class="list-stack"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>🕒 Últimos movimientos</h2>
+                <button class="btn btn-sm btn-ghost" data-goto="historial">Ver todo →</button>
+              </div>
+              <div id="summaryHistory" class="list-stack"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB: PALETS ==================== -->
+        <section class="tab-panel" id="tab-palets">
+          <div class="toolbar">
+            <div class="toolbar-search">
+              <input type="search" id="paletSearch" placeholder="Buscar producto, sabor o ubicación..." />
+              <select id="paletCatFilter" title="Filtrar por categoría">
+                <option value="">Todas las categorías</option>
+              </select>
+              <select id="paletGroupBy" title="Agrupar vista">
+                <option value="producto">Agrupar: Por producto</option>
+                <option value="categoria">Agrupar: Por categoría</option>
+                <option value="ninguno">Sin agrupar</option>
+              </select>
+              <select id="paletSortBy" title="Ordenar por">
+                <option value="producto">Orden: Producto (A-Z)</option>
+                <option value="categoria">Orden: Categoría (A-Z)</option>
+                <option value="palets_desc">Orden: Más palets</option>
+                <option value="palets_asc">Orden: Menos palets</option>
+              </select>
+            </div>
+            <div class="toolbar-actions">
+              <button class="btn btn-outline" id="btnAddCategoria">+ Nueva categoría</button>
+              <button class="btn btn-primary" id="btnAddPalet">+ Agregar palet</button>
+            </div>
+          </div>
+
+          <div id="paletsContainer"></div>
+        </section>
+
+        <!-- ==================== TAB: CIGARRILLOS ==================== -->
+        <section class="tab-panel" id="tab-cigarrillos">
+          <div class="toolbar">
+            <div class="toolbar-search">
+              <div class="pill-group" id="cigFilterPills">
+                <button class="pill active" data-filter="todos">Todos</button>
+                <button class="pill" data-filter="en_stock">En stock</button>
+                <button class="pill" data-filter="faltantes">Faltantes</button>
+              </div>
+              <input type="search" id="cigSearch" placeholder="Buscar tipo de cigarrillo..." />
+            </div>
+            <div class="toolbar-actions">
+              <button class="btn btn-primary" id="btnAddCig">+ Nuevo cigarrillo</button>
+            </div>
+          </div>
+
+          <div class="cig-summary-bar" id="cigSummaryBar"></div>
+          <div id="cigContainer"></div>
+        </section>
+
+        <!-- ==================== TAB: FALTANTES ==================== -->
+        <section class="tab-panel" id="tab-faltantes">
+          <form class="quick-add-card" id="quickFaltanteForm">
+            <div class="quick-add-title">⚡ Anotar faltante rápido</div>
+            <div class="quick-add-grid">
+              <input type="text" id="qfProducto" placeholder="¿Qué falta? (ej: Jugo Fresh Pomelo, Marlboro Box)" required />
+              <input type="text" id="qfCantidad" placeholder="Cantidad (ej: 2 palets, 3 cajas)" />
+              <select id="qfCategoria">
+                <option value="Bebidas sin alcohol">Bebidas sin alcohol</option>
+                <option value="Cervezas">Cervezas</option>
+                <option value="Bebidas con alcohol">Bebidas con alcohol</option>
+                <option value="Cigarrillos">Cigarrillos</option>
+                <option value="Almacén">Almacén</option>
+                <option value="Otros" selected>Otros</option>
+              </select>
+              <select id="qfPrioridad">
+                <option value="urgente">🔴 Urgente</option>
+                <option value="normal" selected>🟡 Normal</option>
+                <option value="baja">🟢 Cuando se pueda</option>
+              </select>
+              <button type="submit" class="btn btn-primary">+ Anotar</button>
+            </div>
+            <input type="text" id="qfNotas" class="quick-add-notes" placeholder="Nota opcional" />
+          </form>
+
+          <div class="toolbar">
+            <div class="toolbar-search">
+              <div class="pill-group" id="faltanteFilterPills">
+                <button class="pill active" data-status="pendiente">Faltantes</button>
+                <button class="pill" data-status="pedido">Pedidos</button>
+                <button class="pill" data-status="resuelto">Entró / Resuelto</button>
+                <button class="pill" data-status="todos">Todos</button>
+              </div>
+              <input type="search" id="faltanteSearch" placeholder="Filtrar faltantes..." />
+            </div>
+          </div>
+
+          <div id="faltantesContainer" class="list-stack"></div>
+        </section>
+
+        <!-- ==================== TAB: PEDIDOS ==================== -->
+        <section class="tab-panel" id="tab-pedidos">
+          <div class="toolbar">
+            <div class="toolbar-search">
+              <div class="pill-group" id="pedidoFilterPills">
+                <button class="pill active" data-status="pedido">Pedidos (Solicitados)</button>
+                <button class="pill" data-status="resuelto">Entró / Resuelto</button>
+                <button class="pill" data-status="todos">Todos</button>
+              </div>
+              <input type="search" id="pedidoSearch" placeholder="Buscar proveedor o producto..." />
+            </div>
+            <div class="toolbar-actions">
+              <button class="btn btn-primary" id="btnAddPedido">+ Nuevo pedido</button>
+            </div>
+          </div>
+
+          <div id="pedidosContainer" class="pedidos-grid"></div>
+        </section>
+
+        <!-- ==================== TAB: HISTORIAL ==================== -->
+        <section class="tab-panel" id="tab-historial">
+          <div class="toolbar">
+            <div class="toolbar-search">
+              <select id="histModuloFilter">
+                <option value="">Todos los módulos</option>
+                <option value="palets">Palets / Depósito</option>
+                <option value="cigarrillos">Cigarrillos</option>
+                <option value="faltantes">Faltantes</option>
+                <option value="pedidos">Pedidos</option>
+              </select>
+              <input type="search" id="histSearch" placeholder="Buscar en historial..." />
+            </div>
+          </div>
+          <div class="card">
+            <div id="historialContainer" class="list-stack"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile overlay -->
+  <div class="sidebar-overlay hidden" id="sidebarOverlay"></div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="modalTitle">Modal</h3>
+        <button class="icon-btn" id="modalClose" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

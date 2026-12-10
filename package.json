@@ -1,0 +1,12 @@
+{
+  "name": "gestion-general",
+  "version": "1.0.0",
+  "description": "Sistema local de control de depósito (palets), cigarrillos, faltantes y pedidos para supermercado",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --no-warnings server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
