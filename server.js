@@ -205,7 +205,7 @@ async function handleAPI(req, res, url) {
 
     const faltantesPendientes = faltantes.filter((f) => f.estado === 'pendiente');
     const faltantesUrgentes = faltantesPendientes.filter((f) => f.prioridad === 'urgente');
-    const pedidosActivos = pedidos.filter((p) => p.estado === 'pedido');
+    const pedidosActivos = faltantes.filter((f) => f.estado === 'pedido');
 
     return sendJSON(res, 200, {
       stats: {
@@ -447,6 +447,20 @@ async function handleAPI(req, res, url) {
     const producto = String(body.producto || '').trim();
     if (!producto) return sendJSON(res, 400, { error: 'El producto faltante es obligatorio' });
 
+    // Prevent duplicate active faltante/pedido with the same product name
+    const dup = db.prepare(`
+      SELECT * FROM faltantes
+      WHERE LOWER(TRIM(producto)) = LOWER(TRIM(?)) AND estado IN ('pendiente', 'pedido')
+      LIMIT 1
+    `).get(producto);
+    if (dup) {
+      return sendJSON(res, 409, {
+        error: dup.estado === 'pedido'
+          ? `"${producto}" ya está en Pedidos`
+          : `"${producto}" ya está anotado en Faltantes`
+      });
+    }
+
     const categoria = String(body.categoria || 'Otros').trim() || 'Otros';
     const cantidad = String(body.cantidad || '').trim();
     const prioridad = ['urgente', 'normal', 'baja'].includes(body.prioridad) ? body.prioridad : 'normal';
@@ -496,7 +510,9 @@ async function handleAPI(req, res, url) {
     `).run(producto, categoria, cantidad, prioridad, estado, notas, ts, id);
 
     const updated = db.prepare(`SELECT * FROM faltantes WHERE id = ?`).get(id);
-    logAction('faltantes', 'actualizar', `${producto} → ${estado === 'resuelto' ? 'Entró / Resuelto' : estado}`, usuario);
+    const labelEstado = estado === 'resuelto' ? 'Entró / Resuelto' : estado === 'pedido' ? 'Pedidos' : 'Faltantes';
+    const mod = estado === 'pedido' || existing.estado === 'pedido' ? 'pedidos' : 'faltantes';
+    logAction(mod, 'actualizar', `${producto} → ${labelEstado}`, usuario);
     broadcast('faltantes', 'update');
     return sendJSON(res, 200, updated);
   }

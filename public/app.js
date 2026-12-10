@@ -23,9 +23,29 @@
     palets: 'Palets y Depósito',
     cigarrillos: 'Control de Cigarrillos',
     faltantes: 'Lista de Faltantes',
-    pedidos: 'Pedidos a Proveedores',
+    pedidos: 'Pedidos (Solicitados)',
     historial: 'Historial de Movimientos'
   };
+
+  function getActiveFaltanteStatus(productName) {
+    const target = String(productName || '').trim().toLowerCase();
+    if (!target) return null;
+    const found = state.faltantes.find(
+      (f) => (f.estado === 'pendiente' || f.estado === 'pedido') && String(f.producto || '').trim().toLowerCase() === target
+    );
+    return found ? found.estado : null;
+  }
+
+  function renderFaltaButton(productName, dataAttr, idleLabel) {
+    const st = getActiveFaltanteStatus(productName);
+    if (st === 'pendiente') {
+      return `<button class="btn btn-xs btn-marked" disabled title="Ya está en la lista de Faltantes">✓ En faltantes</button>`;
+    }
+    if (st === 'pedido') {
+      return `<button class="btn btn-xs btn-marked-pedido" disabled title="Ya fue pasado a Pedidos">📋 Ya pedido</button>`;
+    }
+    return `<button class="btn btn-xs btn-warn-soft" ${dataAttr} title="Anotar en faltantes">${idleLabel}</button>`;
+  }
 
   // ==================== HELPERS ====================
   function $(id) {
@@ -442,6 +462,7 @@
     const title = groupBy === 'producto'
       ? (p.sabor ? esc(p.sabor) : 'General / Único')
       : `${esc(p.producto)}${p.sabor ? ` — ${esc(p.sabor)}` : ''}`;
+    const fullName = `${p.producto}${p.sabor ? ' ' + p.sabor : ''}`.trim();
 
     return `
       <div class="palet-row ${isZero ? 'zero-stock' : ''}">
@@ -477,7 +498,7 @@
         </div>
 
         <div class="row-actions">
-          <button class="btn btn-xs btn-warn-soft" data-palet-faltante="${p.id}" title="Anotar en faltantes">⚠️ Falta</button>
+          ${renderFaltaButton(fullName, `data-palet-faltante="${p.id}"`, '⚠️ Falta')}
           <button class="btn btn-xs btn-outline" data-palet-edit="${p.id}">Editar</button>
           <button class="btn btn-xs btn-danger-soft" data-palet-del="${p.id}" title="Eliminar">🗑️</button>
         </div>
@@ -664,7 +685,7 @@
           ${c.notas ? `<div class="muted">📝 ${esc(c.notas)}</div>` : ''}
 
           <div class="cig-actions-row">
-            <button class="btn btn-xs btn-warn-soft" data-cig-faltante="${c.id}">⚠️ Pasar a faltantes</button>
+            ${renderFaltaButton(c.tipo, `data-cig-faltante="${c.id}"`, '⚠️ Falta')}
             <div class="row-actions">
               <button class="btn btn-xs btn-outline" data-cig-edit="${c.id}">Editar</button>
               <button class="btn btn-xs btn-danger-soft" data-cig-del="${c.id}">🗑️</button>
@@ -757,7 +778,7 @@
           </div>
         </div>
         <div class="row-actions">
-          ${f.estado === 'pendiente' ? `<button class="btn btn-xs btn-primary" data-faltante-topedido="${f.id}">📋 Pasar a pedidos</button>` : ''}
+          ${f.estado === 'pendiente' ? `<button class="btn btn-xs btn-primary" data-faltante-state="${f.id}" data-state="pedido">📋 Pasar a pedidos</button>` : ''}
           ${f.estado !== 'resuelto'
             ? `<button class="btn btn-xs btn-success" data-faltante-state="${f.id}" data-state="resuelto">✓ Entró / Resuelto</button>`
             : `<button class="btn btn-xs btn-outline" data-faltante-state="${f.id}" data-state="pendiente">Volver a faltantes</button>`}
@@ -767,205 +788,51 @@
     `).join('');
   }
 
-  function openPassToPedidoModal(faltante) {
-    const activePedidos = state.pedidos.filter((p) => p.estado === 'pedido');
-    openModal('Pasar faltante a pedidos', `
-      <form id="passPedidoForm">
-        <p class="muted" style="margin-top:0">Producto: <strong>${esc(faltante.producto)}</strong> ${faltante.cantidad ? `(${esc(faltante.cantidad)})` : ''}</p>
-        <div class="form-grid">
-          <div class="form-field full">
-            <label>Elegí a qué pedido sumarlo</label>
-            <select name="pedidoId" id="passPedidoSelect">
-              <option value="new">+ Crear pedido nuevo...</option>
-              ${activePedidos.map((p) => `<option value="${p.id}">${esc(p.proveedor)} (${p.items.length} ítems)</option>`).join('')}
-            </select>
-          </div>
-          <div class="form-field full" id="newProvWrap">
-            <label>Proveedor / Lista de pedido *</label>
-            <input type="text" name="proveedor" id="newProvInput" placeholder="Ej: Distribuidora Bebidas, Cigarrillos, Mayorista" />
-          </div>
-          <div class="form-field full">
-            <label>Cantidad solicitada</label>
-            <input type="text" name="cantidad" value="${esc(faltante.cantidad || '')}" placeholder="Ej: 2 palets, 3 cajas" />
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-outline" id="btnCancelModal">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Pasar a pedidos</button>
-        </div>
-      </form>
-    `);
-
-    const sel = $('passPedidoSelect');
-    const wrap = $('newProvWrap');
-    if (activePedidos.length > 0) {
-      sel.value = String(activePedidos[0].id);
-      wrap.classList.add('hidden');
-    }
-    sel.onchange = () => {
-      wrap.classList.toggle('hidden', sel.value !== 'new');
-    };
-    $('btnCancelModal').onclick = closeModal;
-
-    $('passPedidoForm').onsubmit = async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const pedidoId = fd.get('pedidoId');
-      const cantidad = String(fd.get('cantidad') || '').trim();
-      try {
-        if (pedidoId === 'new') {
-          const proveedor = String(fd.get('proveedor') || '').trim();
-          if (!proveedor) return toast('Escribí el nombre del proveedor', 'error');
-          await api('/api/pedidos', {
-            method: 'POST',
-            body: {
-              proveedor,
-              estado: 'pedido',
-              faltanteId: faltante.id,
-              items: [{ producto: faltante.producto, cantidad, notas: faltante.notas || '', faltanteId: faltante.id }]
-            }
-          });
-        } else {
-          await api(`/api/pedidos/${pedidoId}/items`, {
-            method: 'POST',
-            body: {
-              producto: faltante.producto,
-              cantidad,
-              notas: faltante.notas || '',
-              faltanteId: faltante.id
-            }
-          });
-        }
-        toast('Pasado a pedidos correctamente', 'success');
-        closeModal();
-        loadAllData();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    };
-  }
-
-  // ==================== RENDER: PEDIDOS ====================
+  // ==================== RENDER: PEDIDOS (FALTANTES YA SOLICITADOS) ====================
   function renderPedidos() {
     const q = $('pedidoSearch').value.trim().toLowerCase();
-    const st = state.pedidoStatusFilter;
+    const st = state.pedidoStatusFilter; // 'pedido' | 'resuelto'
 
-    const filtered = state.pedidos.filter((p) => {
-      if (st !== 'todos' && p.estado !== st) return false;
+    const filtered = state.faltantes.filter((f) => {
+      if (f.estado !== st) return false;
       if (q) {
-        const itemsTxt = p.items.map((i) => `${i.producto} ${i.cantidad}`).join(' ');
-        const hay = `${p.proveedor} ${p.notas} ${itemsTxt}`.toLowerCase();
+        const hay = `${f.producto} ${f.categoria} ${f.cantidad} ${f.notas} ${f.created_by}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
     if (!filtered.length) {
-      $('pedidosContainer').innerHTML = `<div class="empty-state">No hay pedidos en esta vista. Tocá "+ Nuevo pedido" o pasá un faltante a pedidos.</div>`;
+      $('pedidosContainer').innerHTML = st === 'pedido'
+        ? `<div class="empty-state">No hay productos en Pedidos todavía. Cuando pases un faltante a "Pedidos", aparece acá.</div>`
+        : `<div class="empty-state">Todavía no hay productos marcados como Entró / Resuelto.</div>`;
       return;
     }
 
-    const estadoLabel = {
-      pedido: { txt: 'Pedido (Solicitado)', cls: 'badge-blue' },
-      resuelto: { txt: 'Entró / Resuelto', cls: 'badge-green' },
-      cancelado: { txt: 'Cancelado', cls: 'badge-danger' }
-    };
-
-    $('pedidosContainer').innerHTML = filtered.map((p) => {
-      const est = estadoLabel[p.estado] || { txt: p.estado, cls: 'badge-neutral' };
-      const doneCount = p.items.filter((i) => i.recibido).length;
-      return `
-        <div class="pedido-card">
-          <div class="pedido-head">
-            <div>
-              <div class="item-main-title">${esc(p.proveedor)}</div>
-              <div class="muted">Creado ${formatDate(p.created_at)} por ${esc(p.created_by || 'Sin puesto')} · ${doneCount}/${p.items.length} entraron</div>
-            </div>
-            <span class="badge ${est.cls}">${est.txt}</span>
+    $('pedidosContainer').innerHTML = filtered.map((f) => `
+      <div class="faltante-row prio-${esc(f.prioridad)} estado-${esc(f.estado)}">
+        <div>
+          <div class="item-main-title">
+            ${esc(f.producto)}
+            ${f.cantidad ? `<span class="badge badge-blue">${esc(f.cantidad)}</span>` : ''}
+            <span class="badge badge-neutral">${esc(f.categoria)}</span>
+            ${f.estado === 'pedido' ? '<span class="badge badge-blue">Pedido</span>' : '<span class="badge badge-green">Entró / Resuelto</span>'}
           </div>
-
-          ${p.notas ? `<div class="muted">📝 ${esc(p.notas)}</div>` : ''}
-
-          <div class="pedido-items">
-            ${p.items.length ? p.items.map((it) => `
-              <div class="pedido-item ${it.recibido ? 'done' : ''}">
-                <input type="checkbox" ${it.recibido ? 'checked' : ''} data-pitem-toggle="${p.id}:${it.id}" title="Marcar que entró" />
-                <div class="pedido-item-body">
-                  <div class="pedido-item-name">${esc(it.producto)} ${it.cantidad ? `<span class="badge badge-neutral">${esc(it.cantidad)}</span>` : ''}</div>
-                  ${it.notas ? `<div class="muted">${esc(it.notas)}</div>` : ''}
-                </div>
-                <button class="btn btn-xs btn-ghost" data-pitem-del="${p.id}:${it.id}" title="Quitar ítem">✕</button>
-              </div>
-            `).join('') : `<div class="muted" style="padding:6px">Sin productos todavía. Agregá abajo.</div>`}
-          </div>
-
-          <form class="inline-add-item" data-pedido-additem="${p.id}">
-            <input type="text" name="producto" placeholder="Agregar producto..." required />
-            <input type="text" name="cantidad" placeholder="Cant." style="max-width:110px" />
-            <button type="submit" class="btn btn-sm btn-primary">+</button>
-          </form>
-
-          <div class="pedido-footer">
-            <div class="row-actions">
-              ${p.estado !== 'resuelto'
-                ? `<button class="btn btn-xs btn-success" data-pedido-resolve="${p.id}">✓ Entró / Resuelto</button>`
-                : `<button class="btn btn-xs btn-outline" data-pedido-reopen="${p.id}">Volver a pedidos</button>`}
-            </div>
-            <div class="row-actions">
-              <button class="btn btn-xs btn-danger-soft" data-pedido-del="${p.id}">🗑️</button>
-            </div>
+          <div class="item-meta">
+            ${f.notas ? `<span>📝 ${esc(f.notas)}</span>` : ''}
+            <span>👤 ${esc(f.created_by || 'Sin puesto')}</span>
+            <span>🕒 ${formatDate(f.updated_at || f.created_at)}</span>
           </div>
         </div>
-      `;
-    }).join('');
-  }
-
-  function openNewPedidoModal() {
-    openModal('Nuevo pedido a proveedor', `
-      <form id="newPedidoForm">
-        <div class="form-grid">
-          <div class="form-field full">
-            <label>Proveedor / Distribuidora *</label>
-            <input type="text" name="proveedor" required placeholder="Ej: Distribuidora Bebidas, Mayorista" />
-          </div>
-          <div class="form-field full">
-            <label>Productos (uno por línea, ej: "Jugo Fresh Pomelo - 2 palets")</label>
-            <textarea name="itemsText" rows="5" placeholder="Jugo Fresh Pomelo - 2 palets&#10;Coca-Cola 2.25L - 3 palets&#10;Marlboro Box 20 - 2 cajas"></textarea>
-          </div>
-          <div class="form-field full">
-            <label>Notas</label>
-            <input type="text" name="notas" placeholder="Opcional" />
-          </div>
+        <div class="row-actions">
+          ${f.estado === 'pedido'
+            ? `<button class="btn btn-xs btn-success" data-faltante-state="${f.id}" data-state="resuelto">✓ Entró / Resuelto</button>
+               <button class="btn btn-xs btn-outline" data-faltante-state="${f.id}" data-state="pendiente">← Volver a faltantes</button>`
+            : `<button class="btn btn-xs btn-outline" data-faltante-state="${f.id}" data-state="pedido">Volver a pedidos</button>`}
+          <button class="btn btn-xs btn-danger-soft" data-faltante-del="${f.id}">🗑️</button>
         </div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-outline" id="btnCancelModal">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Crear pedido</button>
-        </div>
-      </form>
-    `);
-
-    $('btnCancelModal').onclick = closeModal;
-    $('newPedidoForm').onsubmit = async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const proveedor = String(fd.get('proveedor') || '').trim();
-      const notas = String(fd.get('notas') || '').trim();
-      const rawLines = String(fd.get('itemsText') || '').split('\n').map((l) => l.trim()).filter(Boolean);
-      const items = rawLines.map((line) => {
-        const parts = line.split(/\s[-–]\s/);
-        return parts.length >= 2
-          ? { producto: parts[0].trim(), cantidad: parts.slice(1).join(' - ').trim() }
-          : { producto: line, cantidad: '' };
-      });
-      try {
-        await api('/api/pedidos', { method: 'POST', body: { proveedor, notas, items, estado: 'pedido' } });
-        toast('Pedido creado', 'success');
-        closeModal();
-        loadAllData();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    };
+      </div>
+    `).join('');
   }
 
   // ==================== RENDER: HISTORIAL ====================
@@ -1092,7 +959,6 @@
     $('btnAddCategoria').onclick = openNewCategoriaModal;
     $('btnAddPalet').onclick = () => openPaletModal();
     $('btnAddCig').onclick = () => openCigModal();
-    $('btnAddPedido').onclick = () => openNewPedidoModal();
 
     // Quick add faltante
     $('quickFaltanteForm').onsubmit = async (e) => {
@@ -1162,18 +1028,23 @@
       if (paletFalt) {
         const item = state.palets.find((p) => p.id === Number(paletFalt.dataset.paletFaltante));
         if (item) {
-          await api('/api/faltantes', {
-            method: 'POST',
-            body: {
-              producto: `${item.producto}${item.sabor ? ' ' + item.sabor : ''}`,
-              categoria: item.categoria || 'Otros',
-              cantidad: '1 palet',
-              prioridad: Number(item.palets) === 0 ? 'urgente' : 'normal',
-              notas: `Stock actual en depósito: ${item.palets} palet(s), ${item.bultos} bultos`
-            }
-          });
-          toast('Anotado en faltantes', 'success');
-          loadAllData();
+          try {
+            await api('/api/faltantes', {
+              method: 'POST',
+              body: {
+                producto: `${item.producto}${item.sabor ? ' ' + item.sabor : ''}`.trim(),
+                categoria: item.categoria || 'Otros',
+                cantidad: '',
+                prioridad: Number(item.palets) === 0 ? 'urgente' : 'normal',
+                notas: `En depósito: ${item.palets} palet(s), ${item.bultos} bultos`
+              }
+            });
+            toast('Anotado en faltantes', 'success');
+            loadAllData();
+          } catch (err) {
+            toast(err.message, 'error');
+            loadAllData();
+          }
         }
         return;
       }
@@ -1214,116 +1085,56 @@
       if (cigFalt) {
         const item = state.cigarrillos.find((c) => c.id === Number(cigFalt.dataset.cigFaltante));
         if (item) {
-          await api('/api/faltantes', {
-            method: 'POST',
-            body: {
-              producto: item.tipo,
-              categoria: 'Cigarrillos',
-              cantidad: '1 caja',
-              prioridad: Number(item.cajas) <= 0 ? 'urgente' : 'normal',
-              notas: `Stock actual: ${formatCajas(item.cajas)}`
-            }
-          });
-          toast('Cigarrillo anotado en faltantes', 'success');
-          loadAllData();
+          try {
+            await api('/api/faltantes', {
+              method: 'POST',
+              body: {
+                producto: item.tipo,
+                categoria: 'Cigarrillos',
+                cantidad: '',
+                prioridad: Number(item.cajas) <= 0 ? 'urgente' : 'normal',
+                notas: `Stock actual: ${formatCajas(item.cajas)}`
+              }
+            });
+            toast('Cigarrillo anotado en faltantes', 'success');
+            loadAllData();
+          } catch (err) {
+            toast(err.message, 'error');
+            loadAllData();
+          }
         }
         return;
       }
 
-      // Faltantes
+      // Faltantes & Pedidos state transitions (1-click to-do flow)
       const faltState = e.target.closest('[data-faltante-state]');
       if (faltState) {
         const id = Number(faltState.dataset.faltanteState);
         const estado = faltState.dataset.state;
-        await api(`/api/faltantes/${id}`, { method: 'PUT', body: { estado } });
-        toast(estado === 'resuelto' ? 'Marcado como Entró / Resuelto' : 'Devuelto a faltantes', 'success');
-        loadAllData();
-        return;
-      }
-
-      const faltToPed = e.target.closest('[data-faltante-topedido]');
-      if (faltToPed) {
-        const item = state.faltantes.find((f) => f.id === Number(faltToPed.dataset.faltanteTopedido));
-        if (item) openPassToPedidoModal(item);
+        try {
+          await api(`/api/faltantes/${id}`, { method: 'PUT', body: { estado } });
+          const msg = estado === 'pedido'
+            ? 'Pasado a Pedidos'
+            : estado === 'resuelto'
+              ? 'Marcado como Entró / Resuelto'
+              : 'Devuelto a Faltantes';
+          toast(msg, 'success');
+          loadAllData();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
         return;
       }
 
       const faltDel = e.target.closest('[data-faltante-del]');
       if (faltDel) {
         const id = Number(faltDel.dataset.faltanteDel);
-        if (confirm('¿Eliminar este faltante?')) {
+        if (confirm('¿Eliminar este ítem?')) {
           await api(`/api/faltantes/${id}`, { method: 'DELETE' });
-          toast('Faltante eliminado');
+          toast('Eliminado');
           loadAllData();
         }
         return;
-      }
-
-      // Pedidos
-      const pedResolve = e.target.closest('[data-pedido-resolve]');
-      if (pedResolve) {
-        const id = Number(pedResolve.dataset.pedidoResolve);
-        await api(`/api/pedidos/${id}`, { method: 'PUT', body: { estado: 'resuelto' } });
-        toast('Pedido marcado como Entró / Resuelto', 'success');
-        loadAllData();
-        return;
-      }
-
-      const pedReopen = e.target.closest('[data-pedido-reopen]');
-      if (pedReopen) {
-        const id = Number(pedReopen.dataset.pedidoReopen);
-        await api(`/api/pedidos/${id}`, { method: 'PUT', body: { estado: 'pedido' } });
-        toast('Pedido vuelto a pendientes');
-        loadAllData();
-        return;
-      }
-
-      const pedDel = e.target.closest('[data-pedido-del]');
-      if (pedDel) {
-        const ped = state.pedidos.find((p) => p.id === Number(pedDel.dataset.pedidoDel));
-        if (ped && confirm(`¿Eliminar el pedido de "${ped.proveedor}"?`)) {
-          await api(`/api/pedidos/${ped.id}`, { method: 'DELETE' });
-          toast('Pedido eliminado');
-          loadAllData();
-        }
-        return;
-      }
-
-      const pitemDel = e.target.closest('[data-pitem-del]');
-      if (pitemDel) {
-        const [pedId, itemId] = pitemDel.dataset.pitemDel.split(':').map(Number);
-        await api(`/api/pedidos/${pedId}/items/${itemId}`, { method: 'DELETE' });
-        loadAllData();
-        return;
-      }
-    });
-
-    // Delegated change events (pedido checkbox)
-    document.querySelector('.content').addEventListener('change', async (e) => {
-      const chk = e.target.closest('[data-pitem-toggle]');
-      if (chk) {
-        const [pedId, itemId] = chk.dataset.pitemToggle.split(':').map(Number);
-        await api(`/api/pedidos/${pedId}/items/${itemId}`, { method: 'PATCH', body: { recibido: chk.checked } });
-        loadAllData();
-      }
-    });
-
-    // Delegated submit for inline add item in pedidos
-    document.querySelector('.content').addEventListener('submit', async (e) => {
-      const form = e.target.closest('[data-pedido-additem]');
-      if (!form) return;
-      e.preventDefault();
-      const pedId = Number(form.dataset.pedidoAdditem);
-      const fd = new FormData(form);
-      const producto = String(fd.get('producto') || '').trim();
-      const cantidad = String(fd.get('cantidad') || '').trim();
-      if (!producto) return;
-      try {
-        await api(`/api/pedidos/${pedId}/items`, { method: 'POST', body: { producto, cantidad } });
-        form.reset();
-        loadAllData();
-      } catch (err) {
-        toast(err.message, 'error');
       }
     });
   }

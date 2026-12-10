@@ -407,6 +407,24 @@ html, body {
   background: var(--primary-soft);
 }
 
+.btn:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.btn-marked {
+  background: #e2e8f0;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.btn-marked-pedido {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
 .full-width {
   width: 100%;
 }
